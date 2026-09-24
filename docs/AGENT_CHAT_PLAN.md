@@ -1,8 +1,6 @@
 # In-App LOINC Mapping Agent — Design Plan
 
-Status: A2 (trimmed: agentic search, model picker, thinking switch) implemented; A1/A3/A4
-deferred — Map a list covers batch mapping.
-Drafted 2026-09-23.
+Status (2026-09-24): A2, trimmed to agentic search with a model picker and a thinking switch, is implemented in PR #1 (`internal/agent`, `/api/v1/agent/*`, Ask AI and My setup UI, security-reviewed). Custom instructions, temperature, per-request model, token usage and an orderable-only filter are partly done on branch `wip/agent-instructions-ladder` (backend only). The model benchmark harness is `scripts/bench-agent.py`, on that branch. A1, A3 and A4 are deferred, since Map a list covers batch mapping. See `docs/HANDOFF.md`.
 
 ## 1. What it is
 

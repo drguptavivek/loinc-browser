@@ -91,3 +91,11 @@ building or auditing LOINC content.
 2. Find mode: domain entry, the term card with its copy menu, the variants table.
 3. Bulk test-master mapping flow (check what `data/uploads` already supports first).
 4. Language setting using the linguistic variants.
+
+## 6. Next (from 2026-09-24; details in `docs/HANDOFF.md`)
+
+Steps 2–4 are done. Step 1 was reduced to one deployment-configured list (`LOINC_COMMON_CODES_CSV`), which was enough.
+
+1. **Tiered ladder search** (first page): tier 1 = common-codes list ∪ Universal Lab Orders ∪ common rank, within the allowed ORDER_OBS set; tier 2 = the ORDER_OBS set; tier 3 = everything active. Each result carries a `tier`.
+2. **Requester context** on search, match, MCP, Map a list and Ask AI: `use` (order → Order/Both, result → Observation/Both), a `unit` → property bonus, a `specimen` → System bonus. Map a list gains a unit column and an order/result selector.
+3. **Most common unmatched names** from the real test master: shorthand entries (TRUS, TFT, PANORAX, …), typo normalization, and a billing-line pre-filter.
