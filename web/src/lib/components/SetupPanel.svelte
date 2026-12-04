@@ -7,12 +7,17 @@
 	import Select from '$lib/components/Select.svelte';
 	import {
 		getAgentSettings,
+		getFHIRUpstream,
 		getVersion,
 		listAgentModels,
 		saveAgentSettings,
+		saveFHIRUpstream,
 		testAgent,
+		testFHIRUpstream,
 		type AgentSettings,
 		type AgentTestResult,
+		type FHIRUpstream,
+		type FHIRUpstreamTestResult,
 		type VersionInfo,
 	} from '$lib/api';
 	import { COPY_FORMATS } from '$lib/copy';
@@ -94,6 +99,51 @@
 		}
 	}
 
+	let upstream = $state<FHIRUpstream | null>(null);
+	let upstreamUrl = $state('');
+	let upstreamBusy = $state(false);
+	let upstreamError = $state('');
+	let upstreamPassphrase = $state('');
+	let upstreamPassphraseNeeded = $state(false);
+	let upstreamTest = $state<FHIRUpstreamTestResult | null>(null);
+
+	getFHIRUpstream()
+		.then((u) => {
+			upstream = u;
+			upstreamUrl = u.url;
+		})
+		.catch(() => {});
+
+	async function upstreamCall(run: () => Promise<void>) {
+		upstreamBusy = true;
+		upstreamError = '';
+		try {
+			await run();
+			upstreamPassphraseNeeded = false;
+		} catch (err) {
+			const message = err instanceof Error ? err.message : 'Request failed';
+			if (message.toLowerCase().includes('passphrase')) upstreamPassphraseNeeded = true;
+			upstreamError = message;
+		} finally {
+			upstreamBusy = false;
+		}
+	}
+
+	function saveUpstream(update: { url?: string; reset?: boolean }) {
+		upstreamTest = null;
+		return upstreamCall(async () => {
+			upstream = await saveFHIRUpstream(update, upstreamPassphrase);
+			upstreamUrl = upstream.url;
+		});
+	}
+
+	function testUpstream() {
+		upstreamTest = null;
+		return upstreamCall(async () => {
+			upstreamTest = await testFHIRUpstream(upstreamUrl, upstreamPassphrase);
+		});
+	}
+
 	function testAgentConnection() {
 		agentTesting = true;
 		agentTestResult = null;
@@ -158,6 +208,78 @@
 					{/each}
 				</Select>
 			</label>
+		</div>
+
+		<div class="border-t border-zinc-200 pt-4">
+			<h3 class="text-sm font-semibold text-zinc-950">SNOMED CT and other code systems</h3>
+			<p class="mt-1 text-xs text-zinc-500">
+				FHIR requests to this server (<code class="rounded bg-zinc-100 px-1 py-0.5">/fhir</code>) that name SNOMED CT, UCUM or any code
+				system other than LOINC are forwarded to this terminology server, for example Snowstorm. LOINC stays here. Leave it empty
+				to answer LOINC only.
+			</p>
+
+			<div class="mt-3 flex flex-col gap-3">
+				<Field label="Upstream FHIR base URL">
+					<Input
+						bind:value={upstreamUrl}
+						placeholder="http://127.0.0.1:8088/fhir"
+						autocomplete="off"
+						disabled={upstream ? !upstream.editable : false}
+					/>
+				</Field>
+				{#if upstream}
+					<p class="text-xs text-zinc-500">
+						{#if upstream.source === 'saved'}
+							In use: saved here{upstream.enabled ? '' : ' (off)'}.
+						{:else if upstream.source === 'env'}
+							In use: from <code class="rounded bg-zinc-100 px-1 py-0.5">LOINC_FHIR_UPSTREAM_URL</code>.
+						{:else}
+							Off: only LOINC is answered.
+						{/if}
+						{#if upstream.envUrl && upstream.source !== 'env'}
+							Server default: {upstream.envUrl}.
+						{/if}
+						{#if !upstream.editable}
+							Settings storage is not configured, so this can only be set with
+							<code class="rounded bg-zinc-100 px-1 py-0.5">LOINC_FHIR_UPSTREAM_URL</code>.
+						{/if}
+					</p>
+				{/if}
+
+				{#if upstreamPassphraseNeeded}
+					<Field label="Server passphrase">
+						<Input type="password" bind:value={upstreamPassphrase} autocomplete="off" />
+					</Field>
+				{/if}
+
+				{#if upstreamError}
+					<p class="text-xs text-red-600">{upstreamError}</p>
+				{/if}
+
+				<div class="flex flex-wrap items-center gap-2">
+					<Button type="button" size="sm" on:click={() => saveUpstream({ url: upstreamUrl })} disabled={upstreamBusy || !upstream?.editable}>
+						Save
+					</Button>
+					<Button type="button" variant="outline" size="sm" on:click={testUpstream} disabled={upstreamBusy || !upstreamUrl.trim()}>
+						Test connection
+					</Button>
+					{#if upstream?.source === 'saved' && upstream.envUrl}
+						<Button type="button" variant="ghost" size="sm" on:click={() => saveUpstream({ reset: true })} disabled={upstreamBusy}>
+							Use server default
+						</Button>
+					{/if}
+				</div>
+				{#if upstreamTest}
+					{#if upstreamTest.ok}
+						<p class="text-xs text-zinc-600">
+							OK · {upstreamTest.software || 'FHIR server'} · FHIR {upstreamTest.fhirVersion} · {upstreamTest.latencyMs}ms ·
+							SNOMED CT {upstreamTest.snomed ? 'available ✓' : 'not found ✗'}
+						</p>
+					{:else}
+						<p class="text-xs text-red-600">{upstreamTest.error || 'Test failed'}</p>
+					{/if}
+				{/if}
+			</div>
 		</div>
 
 		<div class="border-t border-zinc-200 pt-4">

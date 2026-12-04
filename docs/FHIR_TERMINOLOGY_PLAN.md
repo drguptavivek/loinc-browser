@@ -362,6 +362,17 @@ Out (verified, `valueset-expand-LL1162-8.json`): the ValueSet definition fields,
   `expansion.contains`.
 - `filter`: case-insensitive, word-prefix match on display (all tokens). Use `loinc_terms_fts`
   for term sources and `LIKE` for small sources (answer lists, groups).
+  For term sources the order is ranked (`Store.FHIRExpandRanked`), because pickers such as CARE
+  show only the first page. The value set's members among the top 200 hits of the UI's search come
+  first: relevance, common codes first, request synonyms such as `egfr`/`spo2`, deprecated terms
+  hidden. These hits may also match on related names. Every other display match follows in the usual
+  order, deprecated terms included unless `activeOnly`. `total` counts both parts. A search that
+  only matched after dropping words adds nothing.
+- Upstream routing (optional, `LOINC_FHIR_UPSTREAM_URL` / `--fhir-upstream`, `fhirhttp.UpstreamRouter`):
+  `$expand`, `$validate-code` and `$lookup` requests that name any non-LOINC system (inline
+  compose, `coding`, `system` or `url`) are proxied unchanged to that FHIR server, for example
+  Snowstorm for SNOMED CT. Cookie and Authorization headers are dropped, and a failure gives a 502
+  OperationOutcome. A compose mixing LOINC with another system goes upstream whole.
 - `activeOnly=true` excludes DEPRECATED (HL7: DEPRECATED is the only inactive status;
   TRIAL/DISCOURAGED stay active). Default is false, so the full set expands. With
   `activeOnly=false`, a DEPRECATED member carries `"inactive": true` in `contains`.

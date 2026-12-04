@@ -1,8 +1,18 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Search, Copy, Check, Plus, ShoppingBasket, ListChecks, Settings, Sparkles } from '@lucide/svelte';
-	import { getVersion, searchTerms, searchPanels, type SearchResponse, type SearchResult } from '$lib/api';
-	import { DOMAINS, domainById, type DomainId } from '$lib/domains';
+	import { getVersion, searchTerms, type SearchResponse, type SearchResult } from '$lib/api';
+	import {
+		DOMAINS,
+		LAB_SUBTYPES,
+		PANEL_OPTIONS,
+		SPECIALTIES,
+		domainById,
+		filterParams,
+		filtersFromURL,
+		filtersToURL,
+		type PanelsAxis
+	} from '$lib/domains';
 	import { basket, addToBasket } from '$lib/basket';
 	import { copyText, formatTerm } from '$lib/copy';
 	import { setup, setupParams } from '$lib/setup';
@@ -18,7 +28,7 @@
 		onOpenSetup,
 		onAsk,
 		initialQuery = '',
-		initialDomain = 'lab',
+		initialFilters = '',
 		disabled = false,
 		onStateChange
 	}: {
@@ -28,17 +38,23 @@
 		onOpenSetup: () => void;
 		onAsk: (prefill?: string) => void;
 		initialQuery?: string;
-		initialDomain?: string;
+		// Find filters as a URL query string (obs, lab, specialty, panels)
+		initialFilters?: string;
 		// true while a drawer (term card, basket, setup, ask) covers the list: keys belong to the drawer then
 		disabled?: boolean;
-		// reports query and domain so App can keep them in the URL (Back, shared links)
-		onStateChange?: (query: string, domain: string) => void;
+		// reports query and filters (as a query string) so App can keep them in the URL
+		onStateChange?: (query: string, filters: string) => void;
 	} = $props();
 
 	// initialQuery/initialDomain are one-time seeds: App remounts FindMode via {#key} when they
 	// should change, so intentionally capture only the initial value here.
 	let query = $state(untrack(() => initialQuery));
-	let domainId = $state<DomainId>(domainById(untrack(() => initialDomain)).id);
+	const seed = filtersFromURL(new URLSearchParams(untrack(() => initialFilters)));
+	let domainId = $state(seed.type);
+	let labSubtype = $state(seed.lab);
+	let specialtyId = $state(seed.specialty);
+	let panels = $state<PanelsAxis>(seed.panels);
+	const filters = $derived({ type: domainId, lab: labSubtype, specialty: specialtyId, panels });
 	let radModality = $state('');
 	let radRegion = $state('');
 	let response = $state<SearchResponse | null>(null);
@@ -99,15 +115,14 @@
 		loading = true;
 		error = '';
 		const params = {
-			...domain.params,
+			...filterParams(filters),
 			...setupParams($setup),
 			q,
 			limit: 25,
-			...(domainId === 'radiology' && radModality ? { radModality } : {}),
-			...(domainId === 'radiology' && radRegion ? { radRegion } : {})
+			...(domainId === 'imaging' && radModality ? { radModality } : {}),
+			...(domainId === 'imaging' && radRegion ? { radRegion } : {})
 		};
-		const call = domain.panels ? searchPanels(params) : searchTerms(params);
-		call
+		searchTerms(params)
 			.then((res) => {
 				if (seq !== requestSeq) return;
 				response = res;
@@ -131,17 +146,24 @@
 	$effect(() => {
 		// Re-run whenever query, domain, radiology filters, or setup (lang/filters) change.
 		void query;
-		void domainId;
+		void filters;
 		void radModality;
 		void radRegion;
 		void $setup;
 		scheduleSearch();
-		onStateChange?.(query, domainId);
+		const filterQuery = new URLSearchParams();
+		filtersToURL(filters, filterQuery);
+		onStateChange?.(query, filterQuery.toString());
 	});
 
-	function selectDomain(id: DomainId) {
+	function selectDomain(id: string) {
 		domainId = id;
 	}
+
+	const selectClass = (on: boolean) =>
+		`h-[34px] w-fit rounded-full border px-3 text-sm font-medium ${
+			on ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-200 bg-white text-zinc-700'
+		}`;
 
 	function useExample(q: string) {
 		query = q;
@@ -265,6 +287,28 @@
 		{/each}
 	</div>
 
+	<div class="flex flex-wrap items-center gap-2">
+		{#if domainId === 'lab'}
+			<select bind:value={labSubtype} aria-label="Lab section" class={selectClass(!!labSubtype)}>
+				<option value="">All lab sections</option>
+				{#each LAB_SUBTYPES as s (s.id)}
+					<option value={s.id}>{s.label}</option>
+				{/each}
+			</select>
+		{/if}
+		<select bind:value={specialtyId} aria-label="Specialty" class={selectClass(!!specialtyId)}>
+			<option value="">All specialties</option>
+			{#each SPECIALTIES as s (s.id)}
+				<option value={s.id}>{s.label}</option>
+			{/each}
+		</select>
+		<select bind:value={panels} aria-label="Panels" class={selectClass(!!panels)}>
+			{#each PANEL_OPTIONS as o (o.id)}
+				<option value={o.id}>{o.label}</option>
+			{/each}
+		</select>
+	</div>
+
 	<div class="relative">
 		<Search size={18} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
 		<input
@@ -289,7 +333,7 @@
 		</button>
 	{/if}
 
-	{#if domainId === 'radiology'}
+	{#if domainId === 'imaging'}
 		<div class="flex flex-wrap gap-3">
 			<label class="flex flex-col text-xs font-medium text-zinc-600">
 				Modality

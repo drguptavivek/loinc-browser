@@ -10,6 +10,7 @@ Licensed LOINC release files and generated SQLite databases must stay out of git
 - First run can auto-import a local licensed LOINC 2.82 release ZIP into `./data/loinc-normalized.sqlite`.
 - UI supports ranked search, facets, hierarchy browsing, panels/forms, answer lists, parts, groups, source metadata, and term relationships.
 - API exposes normalized `/api/v1` endpoints for EMR form-builder and scripting workflows.
+- Local FHIR terminology endpoints can forward SNOMED CT, UCUM and other non-LOINC requests to a Snowstorm (or any FHIR) server, so a client such as CARE needs one terminology URL.
 - MCP exposes context-optimized LOINC tools/resources over HTTP at `/mcp` and over stdio for agent configs.
 - Agent guidance is backed by editable Markdown docs under `docs/agent/`, served live by the Go app.
 - Repository skill file at `skills/loinc-mcp/SKILL.md` helps agents connect to the local MCP server.
@@ -154,7 +155,9 @@ The browser UI is served at:
 http://localhost:9005
 ```
 
-It supports ranked search, browse-by-hierarchy, facets, relationship exploration, panels/forms, answer lists, parts, groups, and source/copyright metadata. v1 term lists hide `STATUS=DEPRECATED` by default; pass `status=DEPRECATED` to browse deprecated terms, or `status=*` to include every status. When no term matches every word, the search drops as few words as possible and says which (`relaxed`, `droppedWords`).
+It supports ranked search, browse-by-hierarchy, facets, relationship exploration, panels/forms, answer lists, parts, groups, and source/copyright metadata. v1 term lists hide `STATUS=DEPRECATED` by default; pass `status=DEPRECATED` to browse deprecated terms, or `status=*` to include every status. When no term matches every word, the search drops as few words as possible and says which (`relaxed`, `droppedWords`). When a word is misspelt and the Bleve index is built, the search retries with the closest LOINC spelling and says so (`correctedQuery`: "cholestrol" finds cholesterol).
+
+**Find** filters on three axes, all kept in the URL: the kind of observation (History, Examination, Radiology & imaging, Physiological, Investigations, Lab tests with a lab-section dropdown, Assessments & scores, Documents, Everything), a Specialty dropdown, and items vs panels (`panels=only|exclude` in the API). Each axis is a list of LOINC classes generated from the release by `scripts/gen-find-filters.py`; rerun it after loading a new release.
 
 The browser also includes a local loader for uploading a licensed LOINC release ZIP. Uploaded releases are extracted under `data/uploads/`, ingested into the configured SQLite database, and remain outside git.
 
@@ -215,7 +218,8 @@ Local app-key encryption protects against casual inspection of the KV file. Anyo
 The app also serves local endpoints that are wire-compatible with two services published by
 Regenstrief: the LOINC FHIR Terminology Server and the LOINC Search API. They are **not**
 official Regenstrief services and are not affiliated with or endorsed by Regenstrief. Both are
-answered entirely from `./data/loinc-normalized.sqlite`; serving paths never call the network.
+answered entirely from `./data/loinc-normalized.sqlite`; serving paths never call the network,
+unless you configure a FHIR upstream for other code systems (below).
 
 An existing client only changes its base URL:
 
@@ -244,6 +248,21 @@ copyable curl for every route. See [`docs/LOCAL_APIS.md`](docs/LOCAL_APIS.md) fo
 route list and divergences from upstream, and [`docs/FHIR_TERMINOLOGY_PLAN.md`](docs/FHIR_TERMINOLOGY_PLAN.md)
 for the design. See [`docs/USE_CASES.md`](docs/USE_CASES.md) for worked, verified examples of
 who uses which interface and why.
+
+### SNOMED CT and other code systems (optional upstream)
+
+Set `LOINC_FHIR_UPSTREAM_URL` (or `--fhir-upstream`), or use **My setup → SNOMED CT and other code
+systems** in the UI, to send `/fhir` `$expand`, `$validate-code` and `$lookup` requests that name any
+non-LOINC system to another FHIR terminology server, such as Snowstorm:
+
+```bash
+LOINC_FHIR_UPSTREAM_URL=http://127.0.0.1:8088/fhir ./loinc-browser
+```
+
+LOINC requests are still answered locally, with the browser's own ranking for `$expand` filters.
+Cookies and `Authorization` headers are not forwarded. A setting saved in the UI (which asks for
+`LOINC_OFFICIAL_PASSPHRASE` when one is set) overrides the environment value and takes effect without a restart;
+**Test connection** checks the server's `/metadata` and a SNOMED CT `$lookup`.
 
 ### Developer reference material
 

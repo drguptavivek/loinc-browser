@@ -156,6 +156,33 @@ func TestValueSetValidateCodeGET(t *testing.T) {
 	}
 }
 
+// TestValueSetExpandPOSTValueInteger is CARE's shape: count as valueInteger and includeDesignations
+// as valueBoolean. Both were ignored before, so count=0 still returned every member.
+func TestValueSetExpandPOSTValueInteger(t *testing.T) {
+	server := newValueSetTestServer(t)
+	payload := `{"resourceType":"Parameters","parameter":[
+		{"name":"count","valueInteger":0},
+		{"name":"includeDesignations","valueBoolean":true},
+		{"name":"valueSet","resource":{"resourceType":"ValueSet","compose":{"include":[{"system":"http://loinc.org"}]}}}]}`
+	resp, err := http.Post(server.URL+"/fhir/ValueSet/$expand", "application/fhir+json", strings.NewReader(payload))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Expansion struct {
+			Total    int              `json:"total"`
+			Contains []map[string]any `json:"contains"`
+		} `json:"expansion"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Expansion.Contains) != 0 || body.Expansion.Total < 1 {
+		t.Errorf("count=0 (valueInteger): got %d of total %d", len(body.Expansion.Contains), body.Expansion.Total)
+	}
+}
+
 func TestValueSetExpandPOSTInlineCompose(t *testing.T) {
 	server := newValueSetTestServer(t)
 	payload := `{

@@ -76,6 +76,10 @@ type Options struct {
 	AgentLLMLocalOnly bool
 	// AgentLLMThinking is the default reasoning switch; a chat request may override it per call.
 	AgentLLMThinking bool
+	// FHIRUpstreamURL, when set (e.g. Snowstorm's http://127.0.0.1:8088/fhir), receives /fhir
+	// $expand/$validate-code/$lookup requests that name a non-LOINC code system (see
+	// fhirhttp.UpstreamRouter). Empty serves every /fhir request locally, as before.
+	FHIRUpstreamURL string
 }
 
 func New(options Options) http.Handler {
@@ -107,9 +111,14 @@ func New(options Options) http.Handler {
 		agentEnvLocalOnly:  options.AgentLLMLocalOnly,
 		agentEnvThinking:   options.AgentLLMThinking,
 		agentSettings:      newAgentSettingsStore(options.AppKeyPath, options.KVPath),
+		fhirUpstream:       newFHIRUpstream(options.FHIRUpstreamURL, options.KVPath),
 	}
 	if strings.TrimSpace(options.EmbeddingURL) != "" && strings.TrimSpace(options.EmbeddingsPath) != "" {
 		app.semantic = semantic.NewService(semantic.NewClient(options.EmbeddingURL, options.EmbeddingModel, options.EmbeddingAPIKey), options.EmbeddingsPath)
+	}
+	if strings.TrimSpace(options.SearchIndexPath) != "" {
+		// Spelling fallback for every word search (UI, /api/v1, FHIR $expand, match, MCP).
+		loinc.SetQueryCorrector(app.localSearch.correctWords)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", app.health)
@@ -205,8 +214,25 @@ func New(options Options) http.Handler {
 	if options.EnableMCP {
 		mux.Handle(normalizeMCPPath(options.MCPPath), loincmcp.StreamableHTTPHandler(mcpServer))
 	}
+	mux.HandleFunc("GET /api/v1/fhir-upstream", app.getFHIRUpstream)
+	mux.HandleFunc("PUT /api/v1/fhir-upstream", csrfGuard(app.passphraseGuard(app.putFHIRUpstream)))
+	mux.HandleFunc("POST /api/v1/fhir-upstream/test", csrfGuard(app.passphraseGuard(app.testFHIRUpstream)))
 	mux.HandleFunc("/", app.frontend)
-	return mux
+	// FHIR requests naming SNOMED CT, UCUM, ... go to the configured upstream (setup screen or
+	// LOINC_FHIR_UPSTREAM_URL); with none set, everything is served locally.
+	return fhirhttp.UpstreamRouter(app.fhirUpstream.current, mux)
+}
+
+// passphraseGuard requires the server passphrase (X-Loinc-Passphrase, LOINC_OFFICIAL_PASSPHRASE)
+// when one is set, for settings that change where the server sends requests.
+func (a *app) passphraseGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.officialPassphrase != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get(officialPassphraseHeader)), []byte(a.officialPassphrase)) != 1 {
+			writeError(w, http.StatusUnauthorized, errors.New("server passphrase is missing or incorrect"))
+			return
+		}
+		next(w, r)
+	}
 }
 
 func normalizeMCPPath(path string) string {
@@ -232,6 +258,7 @@ type app struct {
 	officialVault      *OfficialCredentialVault
 	officialDisabled   bool
 	officialPassphrase string
+	fhirUpstream       *fhirUpstream
 	officialEnv        OfficialCredentials
 	localSearch        *localSearchService
 	semantic           *semantic.Service
@@ -1300,6 +1327,8 @@ func termListParamsFromRequest(r *http.Request) loinc.SearchParams {
 		Lang:               query.Get("lang"),
 		Limit:              parseInt(query.Get("limit"), 25),
 		Offset:             parseInt(query.Get("offset"), 0),
+		PanelOnly:          query.Get("panels") == "only",
+		ExcludePanels:      query.Get("panels") == "exclude",
 	}
 }
 

@@ -2,7 +2,7 @@
 	import { ChevronDown, ChevronRight, Copy, Download, RotateCcw, Upload, X } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import { matchNames, type NameMatch, type SearchResult } from '$lib/api';
-	import { DOMAINS, domainById, type DomainId } from '$lib/domains';
+	import { DOMAINS, domainById } from '$lib/domains';
 	import { copyText, downloadText, toCSV } from '$lib/copy';
 	import { setup, setupParams } from '$lib/setup';
 	import {
@@ -43,7 +43,7 @@
 	let hasHeader = $state(true);
 	let nameColumnIndex = $state('0');
 	let localCodeColumnIndex = $state('-1'); // '-1' = none
-	let domainId = $state<DomainId>('lab');
+	let domainId = $state('lab');
 	let fileError = $state<string | null>(null);
 
 	// Rows as the user's original data, independent of the pasted/file distinction:
@@ -155,7 +155,7 @@
 		picks = {};
 		confidentRejected = {};
 		progressDone = 0;
-		const params = { ...(domainId === 'panels' ? {} : domainById(domainId).params), ...setupParams($setup) };
+		const params = { ...domainById(domainId).params, ...setupParams($setup) };
 		const batches = chunk(uniqueNames, BATCH_SIZE);
 		progressTotal = uniqueNames.length;
 		try {

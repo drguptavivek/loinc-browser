@@ -130,6 +130,7 @@ type serveConfig struct {
 	SearchIndexPath    string
 	OfficialDisabled   bool
 	OfficialPassphrase string
+	FHIRUpstreamURL    string
 }
 
 type mcpConfig struct {
@@ -246,6 +247,7 @@ func runServe(args []string) error {
 		AgentLLMAPIKey:    os.Getenv("LOINC_AGENT_LLM_API_KEY"),
 		AgentLLMLocalOnly: agentLLMLocalOnly(),
 		AgentLLMThinking:  envBool("LOINC_AGENT_LLM_THINKING"),
+		FHIRUpstreamURL:   cfg.FHIRUpstreamURL,
 	})
 	listener, err := listenWithPortPrompt(cfg.Addr, os.Stdin, os.Stdout)
 	if err != nil {
@@ -346,8 +348,12 @@ func parseServeConfig(args []string) (serveConfig, error) {
 	unixSocketPath := flags.String("unix-socket", defaultUnixSocketPath(), "path to a Unix domain socket to also serve on (Mode D), off by default")
 	udpAddr := flags.String("udp-addr", defaultUDPAddr(), "UDP address for the compact Mode E micro-protocol, off by default")
 	disableOfficial := flags.Bool("no-official", envBool("LOINC_OFFICIAL_DISABLED"), "disable the /api/v1/official/* proxy to the online LOINC Search API")
+	fhirUpstream := flags.String("fhir-upstream", envOr("LOINC_FHIR_UPSTREAM_URL", ""), "FHIR terminology server (e.g. Snowstorm http://127.0.0.1:8088/fhir) for /fhir requests naming non-LOINC code systems, off by default")
 	if err := flags.Parse(args); err != nil {
 		return serveConfig{}, err
+	}
+	if u := strings.TrimSpace(*fhirUpstream); u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return serveConfig{}, fmt.Errorf("--fhir-upstream / LOINC_FHIR_UPSTREAM_URL must be an http(s) URL such as http://127.0.0.1:8088/fhir, got %q", u)
 	}
 	positionals := flags.Args()
 	if len(positionals) > 1 {
@@ -386,6 +392,7 @@ func parseServeConfig(args []string) (serveConfig, error) {
 		SearchIndexPath:    *searchIndexPath,
 		OfficialDisabled:   *disableOfficial,
 		OfficialPassphrase: os.Getenv("LOINC_OFFICIAL_PASSPHRASE"),
+		FHIRUpstreamURL:    strings.TrimSpace(*fhirUpstream),
 	}, nil
 }
 
@@ -916,6 +923,7 @@ Environment:
   LOINC_OFFICIAL_DISABLED=false (or --no-official; turns off the online Search API proxy)
   LOINC_OFFICIAL_PASSPHRASE= (optional; required as X-Loinc-Passphrase on official requests)
   LOINC_OFFICIAL_USERNAME= / LOINC_OFFICIAL_PASSWORD= (optional; used for "saved credentials")
+  LOINC_FHIR_UPSTREAM_URL= (or --fhir-upstream; off by default; e.g. http://127.0.0.1:8088/fhir: /fhir $expand/$validate-code/$lookup naming SNOMED CT, UCUM or any non-LOINC system go to this server, LOINC stays local)
   LOINC_EMBEDDING_URL= (optional; OpenAI-compatible embeddings, e.g. http://127.0.0.1:1234/v1 for LM Studio; enables mode=semantic|hybrid)
   LOINC_EMBEDDING_MODEL=text-embedding-qwen3-embedding-0.6b
   LOINC_EMBEDDING_API_KEY= (only for hosted endpoints)

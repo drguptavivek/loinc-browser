@@ -18,12 +18,87 @@ import (
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search/query"
+	bleveindex "github.com/blevesearch/bleve_index_api"
 
 	"loinc-browser/internal/loinc"
 	loincmcp "loinc-browser/internal/mcpserver"
 )
 
 const defaultLocalSearchIndexPath = "./data/loinc-search.bleve"
+
+// correctWords is the loinc.QueryCorrector backed by this index: for each word, the indexed word
+// within 1 edit (2 for words of 8+ letters) sharing its first letter, preferring fewer edits, then
+// the word used in more documents. A word the index already has, or no index, gives no correction.
+// ponytail: opens the index per call like query(); fine because only failed searches get here.
+func (s *localSearchService) correctWords(_ context.Context, words []string) map[string]string {
+	index, err := bleve.Open(s.path)
+	if err != nil {
+		return nil
+	}
+	defer index.Close()
+	if _, ok := indexBuiltAt(index); !ok {
+		return nil
+	}
+	advanced, err := index.Advanced()
+	if err != nil {
+		return nil
+	}
+	indexReader, err := advanced.Reader()
+	if err != nil {
+		return nil
+	}
+	defer indexReader.Close()
+	reader, ok := indexReader.(bleveindex.IndexReaderFuzzy)
+	if !ok {
+		return nil
+	}
+	corrections := map[string]string{}
+	for _, word := range words {
+		fuzziness := 1
+		if len([]rune(word)) >= 8 {
+			fuzziness = 2
+		}
+		dict, err := reader.FieldDictFuzzy("_all", word, fuzziness, string([]rune(word)[:1]))
+		if err != nil {
+			continue
+		}
+		best, bestDistance, bestCount := "", fuzziness+1, uint64(0)
+		for entry, err := dict.Next(); err == nil && entry != nil; entry, err = dict.Next() {
+			distance := editDistance(word, entry.Term)
+			if distance < bestDistance || (distance == bestDistance && entry.Count > bestCount) {
+				best, bestDistance, bestCount = entry.Term, distance, entry.Count
+			}
+		}
+		_ = dict.Close()
+		if best != "" && bestDistance > 0 {
+			corrections[word] = best
+		}
+	}
+	return corrections
+}
+
+// editDistance is the Levenshtein distance between a and b, in runes.
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	row := make([]int, len(rb)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		diagonal := row[0]
+		row[0] = i
+		for j := 1; j <= len(rb); j++ {
+			above := row[j]
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			row[j] = min(row[j]+1, row[j-1]+1, diagonal+cost)
+			diagonal = above
+		}
+	}
+	return row[len(rb)]
+}
 
 // localSearchBuiltAtKey is written as the last step of a successful build, so an index without it
 // was interrupted mid-build.

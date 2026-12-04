@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
@@ -81,6 +82,10 @@ func OpenStore(dbPath string, options StoreOptions) (*Store, error) {
 			_ = db.Close()
 			return nil, err
 		}
+		if err := ensureSearchOrderIndexes(db); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	store := &Store{
 		db:                   db,
@@ -130,7 +135,71 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// QueryCorrector maps misspelt query words to the closest words LOINC actually uses, omitting words
+// it has no better spelling for. The server installs one backed by the local Bleve index.
+type QueryCorrector func(ctx context.Context, words []string) map[string]string
+
+var queryCorrector atomic.Pointer[QueryCorrector]
+
+// SetQueryCorrector installs (or, with nil, removes) the spelling fallback Store.Search uses.
+func SetQueryCorrector(fn QueryCorrector) {
+	if fn == nil {
+		queryCorrector.Store(nil)
+		return
+	}
+	queryCorrector.Store(&fn)
+}
+
+// minCorrectedWordLength keeps short words and abbreviations (hb, k, tsh, alt) out of spelling
+// correction: one edit turns them into unrelated words.
+const minCorrectedWordLength = 5
+
+// Search is word search with a spelling fallback: when the query finds nothing, or only finds terms
+// by dropping words, its long unmatched words are corrected (see SetQueryCorrector) and the search
+// runs once more. The corrected results are used only if they are better: some hits where there
+// were none, or hits that match every word. CorrectedQuery and Notice then say what was searched.
 func (s *Store) Search(ctx context.Context, params SearchParams) (SearchResponse, error) {
+	response, err := s.searchAsTyped(ctx, params)
+	fix := queryCorrector.Load()
+	if err != nil || fix == nil || (response.Total > 0 && !response.Relaxed) {
+		return response, err
+	}
+	words := response.DroppedWords
+	if response.Total == 0 {
+		words = ftsTokenRegexp.FindAllString(strings.ToLower(params.Query), -1)
+	}
+	var candidates []string
+	for _, word := range words {
+		if _, isSynonym := requestSynonyms[word]; !isSynonym && len([]rune(word)) >= minCorrectedWordLength {
+			candidates = append(candidates, word)
+		}
+	}
+	if len(candidates) == 0 {
+		return response, err
+	}
+	corrections := (*fix)(ctx, candidates)
+	corrected := ftsTokenRegexp.ReplaceAllStringFunc(params.Query, func(token string) string {
+		if better, ok := corrections[strings.ToLower(token)]; ok {
+			return better
+		}
+		return token
+	})
+	if corrected == params.Query {
+		return response, err
+	}
+	retryParams := params
+	retryParams.Query = corrected
+	retry, retryErr := s.searchAsTyped(ctx, retryParams)
+	if retryErr != nil || retry.Total == 0 || (retry.Relaxed && response.Total > 0) {
+		return response, err
+	}
+	retry.Query = params.Query
+	retry.CorrectedQuery = corrected
+	retry.Notice = strings.TrimSpace("Showing results for \"" + corrected + "\". " + retry.Notice)
+	return retry, nil
+}
+
+func (s *Store) searchAsTyped(ctx context.Context, params SearchParams) (SearchResponse, error) {
 	query := params.Query
 	trimmed := dropLeadingSerumInitial(query)
 	params.Query = withContrastPhrase.ReplaceAllString(trimmed, "wcontrast")
@@ -485,6 +554,9 @@ func (s *Store) search(ctx context.Context, params SearchParams, ftsQuery string
 	if params.PanelOnly {
 		base += ` join (select distinct parent_loinc_num from panel_items) scope_panels on scope_panels.parent_loinc_num = t.loinc_num`
 	}
+	if params.ExcludePanels && !params.PanelOnly {
+		where = append(where, `not exists (select 1 from panel_items xp where xp.parent_loinc_num = t.loinc_num)`)
+	}
 	if ftsQuery != "" {
 		base += ` join loinc_terms_fts on loinc_terms_fts.loinc_num = t.loinc_num`
 	}
@@ -495,8 +567,21 @@ func (s *Store) search(ctx context.Context, params SearchParams, ftsQuery string
 	countQuery := `select count(distinct t.loinc_num) ` + base
 	var total int
 	countArgs := append(baseArgs, args...)
-	if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
-		return SearchResponse{}, fmt.Errorf("count search results: %w", err)
+	// Filter-only counts (no query text) scan every matching term, up to 100k rows and ~80 ms, and
+	// only change with the release, so they are cached. Text-query counts are fast and not cached.
+	countKey := ""
+	if ftsQuery == "" {
+		countKey = fmt.Sprintf("search-count\x00%s\x00%q", countQuery, countArgs)
+	}
+	if cached, ok := s.termSourceCounts.get(countKey); ok && countKey != "" {
+		total = cached
+	} else {
+		if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+			return SearchResponse{}, fmt.Errorf("count search results: %w", err)
+		}
+		if countKey != "" {
+			s.termSourceCounts.set(countKey, total)
+		}
 	}
 
 	order := termOrderClause(params.Sort, rankColumn, ftsQuery != "")
@@ -1846,6 +1931,8 @@ var requestSynonyms = map[string]string{
 	"lgm":        `igm`,                                          // OCR/typing slip for IgM
 	"ada":        `"adenosine deaminase"`,                        // the enzyme (TB effusions), not the ADA gene
 	"dct":        `"direct antiglobulin"`,                        // direct Coombs
+	"egfr":       `"glomerular filtration rate" OR egfr`,         // estimated GFR (kidney) first; "egfr mutation" still finds the gene
+	"spo2":       `"oxygen saturation"`,                          // pulse-oximetry SpO2, not the SpO2 waveform device terms
 }
 
 // leadingSerumInitial is the "S." that Indian lab test masters put before serum tests ("S. Creatinine",

@@ -20,6 +20,7 @@
 		Upload,
 		X,
 	} from '@lucide/svelte';
+	import { filtersFromURL, filtersToURL } from '$lib/domains';
 	import Badge from '$lib/components/Badge.svelte';
 	import Button from '$lib/components/Button.svelte';
 	import Checkbox from '$lib/components/Checkbox.svelte';
@@ -143,10 +144,10 @@
 	// Find / Map views: the end-user screens; their term card is separate from the explorer's detail drawer.
 	let findTerm = '';
 	let findInitialQuery = '';
-	let findInitialDomain = '';
-	// live Find query/domain, written to the URL; never fed back into findInitial* (that would remount Find)
+	let findInitialFilters = '';
+	// live Find query/filters, written to the URL; never fed back into findInitial* (that would remount Find)
 	let findQuery = '';
-	let findDomain = 'lab';
+	let findFilters = '';
 	let findURLTimer: ReturnType<typeof setTimeout> | undefined;
 	let basketOpen = false;
 	let setupOpen = false;
@@ -552,9 +553,11 @@
 		if (mode === 'find' || (!mode && !hasRouteState)) {
 			activeView = 'find';
 			findInitialQuery = params.get('q') ?? '';
-			findInitialDomain = params.get('domain') ?? '';
+			const filterQuery = new URLSearchParams();
+			filtersToURL(filtersFromURL(params), filterQuery);
+			findInitialFilters = filterQuery.toString();
 			findQuery = findInitialQuery;
-			findDomain = findInitialDomain || 'lab';
+			findFilters = findInitialFilters;
 			findTerm = params.get('term') ?? '';
 			initialTerm = '';
 			return;
@@ -600,7 +603,7 @@
 			params.set('mode', activeView);
 			if (activeView === 'find') {
 				if (findQuery.trim()) params.set('q', findQuery.trim());
-				if (findDomain !== 'lab') params.set('domain', findDomain);
+				for (const [k, v] of new URLSearchParams(findFilters)) params.set(k, v);
 			}
 			if (findTerm) params.set('term', findTerm);
 			const nextURL = `${window.location.pathname}?${params.toString()}`;
@@ -1072,9 +1075,9 @@
 		activeView = 'find';
 		findTerm = '';
 		findInitialQuery = '';
-		findInitialDomain = '';
+		findInitialFilters = '';
 		findQuery = '';
-		findDomain = 'lab';
+		findFilters = '';
 		detailOpen = false;
 		mobileBrowseMenuOpen = false;
 		updateURL(false);
@@ -1088,14 +1091,14 @@
 		updateURL(false);
 	}
 
-	// Typing replaces the URL (debounced); a domain change is a new history entry.
-	function handleFindState(query: string, domain: string) {
-		if (query === findQuery && domain === findDomain) return;
-		const domainChanged = domain !== findDomain;
+	// Typing replaces the URL (debounced); a filter change is a new history entry.
+	function handleFindState(query: string, filters: string) {
+		if (query === findQuery && filters === findFilters) return;
+		const filtersChanged = filters !== findFilters;
 		findQuery = query;
-		findDomain = domain;
+		findFilters = filters;
 		clearTimeout(findURLTimer);
-		if (domainChanged) updateURL(false);
+		if (filtersChanged) updateURL(false);
 		else findURLTimer = setTimeout(() => updateURL(true), 400);
 	}
 
@@ -1992,7 +1995,7 @@
 	<div class="mx-auto flex w-full max-w-[1500px] flex-col gap-5 px-5 py-5 lg:min-h-0 lg:flex-1 lg:gap-0 lg:overflow-hidden">
 		{#if activeView === 'find'}
 			<div class="w-full lg:min-h-0 lg:flex-1 lg:overflow-auto">
-				{#key `${findInitialQuery}|${findInitialDomain}`}
+				{#key `${findInitialQuery}|${findInitialFilters}`}
 				<FindMode
 					disabled={!!findTerm || basketOpen || setupOpen || askOpen}
 					onOpen={openFindTerm}
@@ -2001,7 +2004,7 @@
 					onOpenSetup={() => (setupOpen = true)}
 					onAsk={openAsk}
 					initialQuery={findInitialQuery}
-					initialDomain={findInitialDomain || 'lab'}
+					initialFilters={findInitialFilters}
 					onStateChange={handleFindState}
 				/>
 				{/key}

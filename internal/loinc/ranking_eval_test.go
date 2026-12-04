@@ -41,6 +41,9 @@ func TestRankingAgainstMappingProbe(t *testing.T) {
 		// Not "ESR": LOINC's related names for 4537-7/30341-2 say "Sed Rat", never "ESR", so only
 		// a client-side synonym (ESR -> sed rate) can find them.
 		{"HbA1c", []string{"4548-4"}},
+		{"eGFR", []string{"62238-1", "77147-7", "48642-3", "48643-1", "98979-8"}}, // kidney eGFR, not the EGFR gene
+		{"EGFR exon 19 deletion", []string{"55764-5"}},                            // the egfr synonym must keep the gene reachable
+		{"SpO2", []string{"59408-5", "20564-1", "2708-6"}},
 		{"bilirubin total", []string{"1975-2"}},
 		{"sgpt alt", []string{"1742-6"}},
 		{"potassium serum", []string{"2823-3"}},

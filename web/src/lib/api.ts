@@ -332,6 +332,7 @@ export type SearchParams = {
 	q?: string;
 	class?: string | string[];
 	classType?: string;
+	panels?: 'only' | 'exclude';
 	status?: string | string[];
 	system?: string;
 	timeAspect?: string | string[];
@@ -692,6 +693,47 @@ export function listAgentModels(baseUrl?: string): Promise<{ models: AgentModel[
 
 export function testAgent(): Promise<AgentTestResult> {
 	return requestJSONWithInit<AgentTestResult>('/api/v1/agent/test', { method: 'POST' });
+}
+
+// FHIRUpstream is the terminology server (e.g. Snowstorm) that /fhir requests naming SNOMED CT,
+// UCUM or any non-LOINC system are forwarded to. source: saved (setup screen), env, or none (off).
+export type FHIRUpstream = {
+	url: string;
+	enabled: boolean;
+	source: 'saved' | 'env' | 'none';
+	envUrl: string;
+	editable: boolean;
+};
+
+export type FHIRUpstreamTestResult = {
+	url: string;
+	ok: boolean;
+	software?: string;
+	fhirVersion?: string;
+	latencyMs?: number;
+	snomed?: boolean;
+	snomedError?: string;
+	error?: string;
+};
+
+export function getFHIRUpstream(): Promise<FHIRUpstream> {
+	return requestJSON<FHIRUpstream>('/api/v1/fhir-upstream');
+}
+
+export function saveFHIRUpstream(update: { url?: string; reset?: boolean }, passphrase = ''): Promise<FHIRUpstream> {
+	return requestJSONWithInit<FHIRUpstream>('/api/v1/fhir-upstream', {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json', ...passphraseHeaders(passphrase) },
+		body: JSON.stringify(update),
+	});
+}
+
+export function testFHIRUpstream(url: string, passphrase = ''): Promise<FHIRUpstreamTestResult> {
+	return requestJSONWithInit<FHIRUpstreamTestResult>('/api/v1/fhir-upstream/test', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', ...passphraseHeaders(passphrase) },
+		body: JSON.stringify({ url }),
+	});
 }
 
 // streamAgentChat posts the conversation and feeds each parsed SSE event to onEvent as it

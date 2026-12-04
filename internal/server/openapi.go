@@ -351,6 +351,39 @@ var openAPISpec = map[string]any{
 				},
 			},
 		},
+		"/api/v1/fhir-upstream": map[string]any{
+			"get": map[string]any{
+				"summary":     "Get the FHIR upstream for non-LOINC code systems",
+				"description": "The terminology server (e.g. Snowstorm) that /fhir $expand, $validate-code and $lookup requests naming SNOMED CT, UCUM or any non-LOINC system are forwarded to. source is saved, env (LOINC_FHIR_UPSTREAM_URL) or none.",
+				"responses": map[string]any{
+					"200": response("FHIR upstream", map[string]any{"type": "object"}),
+				},
+			},
+			"put": map[string]any{
+				"summary":     "Save the FHIR upstream",
+				"description": "Body {\"url\": \"http://127.0.0.1:8088/fhir\"}; an empty url turns forwarding off; {\"reset\": true} returns to LOINC_FHIR_UPSTREAM_URL. Applied at once. Guarded by the server passphrase when LOINC_OFFICIAL_PASSPHRASE is set.",
+				"requestBody": map[string]any{
+					"required": true,
+					"content":  map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}},
+				},
+				"responses": map[string]any{
+					"200": response("FHIR upstream", map[string]any{"type": "object"}),
+					"400": response("Invalid URL or request body", ref("ErrorResponse")),
+					"401": response("Missing or incorrect passphrase", ref("ErrorResponse")),
+				},
+			},
+		},
+		"/api/v1/fhir-upstream/test": map[string]any{
+			"post": map[string]any{
+				"summary":     "Test a FHIR upstream",
+				"description": "Body {\"url\": ...} (or {} for the active one). Reads /metadata and looks up the SNOMED CT root concept; reports software, FHIR version, latency and whether SNOMED CT answers.",
+				"responses": map[string]any{
+					"200": response("Probe result", map[string]any{"type": "object"}),
+					"400": response("Invalid or missing URL", ref("ErrorResponse")),
+					"401": response("Missing or incorrect passphrase", ref("ErrorResponse")),
+				},
+			},
+		},
 		"/api/v1/agent/settings": map[string]any{
 			"get": map[string]any{
 				"summary":     "Get agentic search LLM settings",
@@ -1177,6 +1210,7 @@ func commonTermListParameters() []map[string]any {
 		queryParam("q", "Full-text query or exact LOINC number"),
 		arrayQueryParam("class", "LOINC class filter; repeat to allow several classes (e.g. class=CHEM&class=SERO)"),
 		queryParam("classType", "LOINC CLASSTYPE filter: lab, clinical (includes radiology), attachment, or survey"),
+		queryParam("panels", "only: panels only; exclude: single items only; unset: both"),
 		queryParam("mode", "words (default), semantic (nearest by meaning), or hybrid (meaning and words merged); the meaning modes need the meaning index and return 503 without it"),
 		arrayQueryParam("status", "LOINC status filter. Defaults to all statuses except DEPRECATED. Use status=DEPRECATED to browse deprecated terms, or status=* for all statuses."),
 		queryParam("usageType", "Term usage filter: any, observation, or order"),

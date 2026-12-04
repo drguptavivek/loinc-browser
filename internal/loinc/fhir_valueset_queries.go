@@ -206,6 +206,94 @@ func (s *Store) FHIRExpandTermSource(ctx context.Context, src FHIRTermValueSetSo
 	return total, items, nil
 }
 
+// rankedExpandCandidates is how many relevance-ranked search hits a filtered $expand puts first.
+// Pickers (CARE, form builders) read the first page only, so this only needs to cover that.
+const rankedExpandCandidates = 200
+
+// FHIRExpandRanked is FHIRExpandTermSource for a text filter, ordered the way the UI's search ranks:
+// the value set's members among Store.Search's top hits come first (relevance, common codes first,
+// request synonyms such as eGFR, deprecated terms hidden), then every other display match in the
+// source's usual order. A picker's first page shows the likely codes, while the full match set
+// (deprecated terms included unless activeOnly) is still reachable by paging. A search that only
+// matched after dropping words (Relaxed) contributes nothing, so a filter never widens to loose hits.
+func (s *Store) FHIRExpandRanked(ctx context.Context, src FHIRTermValueSetSource, filter string, activeOnly bool, offset, count int) (int, []FHIRExpandedConcept, error) {
+	ranked, err := s.rankedMembers(ctx, src, filter)
+	if err != nil {
+		return 0, nil, err
+	}
+	where, args := expandTermSourceWhere(src, filter, activeOnly)
+	if len(ranked) > 0 {
+		where += ` and t.loinc_num not in (` + sqlPlaceholders(len(ranked)) + `)`
+		for _, item := range ranked {
+			args = append(args, item.Code)
+		}
+	}
+	var rest int
+	if err := s.db.QueryRowContext(ctx, `select count(`+distinctLoincNum(src)+`) from `+src.From+` where `+where, args...).Scan(&rest); err != nil {
+		return 0, nil, fmt.Errorf("count ranked expand remainder: %w", err)
+	}
+	total := len(ranked) + rest
+	if count <= 0 {
+		return total, nil, nil
+	}
+	var items []FHIRExpandedConcept
+	if offset < len(ranked) {
+		items = append(items, ranked[offset:min(offset+count, len(ranked))]...)
+	}
+	if need := count - len(items); need > 0 && rest > 0 {
+		tail, err := s.pageExpandTermSource(ctx, src, where, args, max(0, offset-len(ranked)), need)
+		if err != nil {
+			return 0, nil, err
+		}
+		items = append(items, tail...)
+	}
+	return total, items, nil
+}
+
+// rankedMembers is Store.Search's ranking of filter, kept to the codes that belong to src.
+func (s *Store) rankedMembers(ctx context.Context, src FHIRTermValueSetSource, filter string) ([]FHIRExpandedConcept, error) {
+	response, err := s.Search(ctx, SearchParams{Query: filter, Limit: rankedExpandCandidates, MaxLimit: rankedExpandCandidates})
+	if err != nil {
+		return nil, fmt.Errorf("ranked expand search: %w", err)
+	}
+	if response.Relaxed || len(response.Results) == 0 {
+		return nil, nil
+	}
+	codes := make([]any, 0, len(response.Results))
+	for _, result := range response.Results {
+		codes = append(codes, result.LOINCNum)
+	}
+	rows, err := s.db.QueryContext(ctx, `select distinct t.loinc_num from `+src.From+` where `+src.Where+
+		` and t.loinc_num in (`+sqlPlaceholders(len(codes))+`)`, append(append([]any{}, src.Args...), codes...)...)
+	if err != nil {
+		return nil, fmt.Errorf("ranked expand membership: %w", err)
+	}
+	defer rows.Close()
+	member := map[string]bool{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, fmt.Errorf("scan ranked expand membership: %w", err)
+		}
+		member[code] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate ranked expand membership: %w", err)
+	}
+	var items []FHIRExpandedConcept
+	for _, result := range response.Results {
+		if member[result.LOINCNum] {
+			items = append(items, FHIRExpandedConcept{Code: result.LOINCNum, Display: result.LongCommonName,
+				Inactive: strings.EqualFold(result.Status, "DEPRECATED")})
+		}
+	}
+	return items, nil
+}
+
+func sqlPlaceholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
 func expandTermSourceWhere(src FHIRTermValueSetSource, filter string, activeOnly bool) (string, []any) {
 	where := src.Where
 	args := append([]any{}, src.Args...)

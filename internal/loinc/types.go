@@ -58,6 +58,8 @@ type SearchParams struct {
 	AnswerListID    string
 	PanelParent     string
 	PanelOnly       bool
+	// ExcludePanels drops terms that are panels (parents in panel_items), leaving single items.
+	ExcludePanels bool
 	// Component keeps only terms with exactly this Component (case-insensitive): every
 	// method, scale, property, and specimen variant of one analyte.
 	Component string
@@ -121,8 +123,11 @@ type SearchResponse struct {
 	// those that pass the filters are listed first.
 	CLCIMatches []string `json:"clciMatches,omitempty"`
 	// Mode is "semantic" or "hybrid" for meaning-based search; empty for word search.
-	Mode  string `json:"mode,omitempty"`
-	Links Links  `json:"_links,omitempty"`
+	Mode string `json:"mode,omitempty"`
+	// CorrectedQuery is the spelling-corrected query these results are for, when the query as typed
+	// found nothing (or only by dropping words) and a correction did better; see SetQueryCorrector.
+	CorrectedQuery string `json:"correctedQuery,omitempty"`
+	Links          Links  `json:"_links,omitempty"`
 }
 
 type SearchResult struct {

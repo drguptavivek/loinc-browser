@@ -113,6 +113,9 @@ func (s *Service) Expand(ctx context.Context, params ExpandParams) (*ValueSet, *
 				items = members[offset:end]
 			}
 		}
+	} else if strings.TrimSpace(params.Filter) != "" {
+		// A typed filter is a picker search: rank it like the UI's search (see FHIRExpandRanked).
+		total, items, err = store.FHIRExpandRanked(ctx, *resolved.termSource, params.Filter, params.ActiveOnly, offset, count)
 	} else {
 		total, items, err = store.FHIRExpandTermSource(ctx, *resolved.termSource, params.Filter, params.ActiveOnly, offset, count)
 	}

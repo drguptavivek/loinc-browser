@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"loinc-browser/pkg/terminology"
@@ -59,6 +60,10 @@ func (p rawParam) stringValue() string {
 		return *p.ValueString
 	case p.ValueUri != nil:
 		return *p.ValueUri
+	case p.ValueInteger != nil: // e.g. $expand count/offset, as CARE sends them
+		return strconv.Itoa(*p.ValueInteger)
+	case p.ValueBoolean != nil: // e.g. activeOnly, includeDesignations
+		return strconv.FormatBool(*p.ValueBoolean)
 	}
 	return ""
 }

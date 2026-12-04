@@ -164,6 +164,7 @@ Additional term filters:
 | `class` | LOINC class filter; repeat for several (`class=CHEM&class=SERO`). |
 | `mode` | `words` (default), `semantic` (nearest terms by meaning), or `hybrid` (meaning and word results merged). The meaning modes need the meaning index (see below); otherwise they return 503. |
 | `classType` | LOINC CLASSTYPE: `lab`, `clinical` (includes radiology), `attachment`, or `survey` (or `1`-`4`). Unknown values return 400. |
+| `panels` | `only`: panels only (terms that have panel members). `exclude`: single items only. Unset: both. |
 | `system` | System axis filter. |
 | `timeAspect` | Repeatable time aspect filter. |
 | `scale` | Repeatable scale filter. |
@@ -560,6 +561,19 @@ Supported query syntax includes:
 | escaped special characters | `Class:DRUG\\/TOX` |
 
 Unsupported or planned fields are returned as warnings in the local-search response.
+
+### FHIR upstream (SNOMED CT and other code systems)
+
+`/fhir` `$expand`, `$validate-code` and `$lookup` requests that name a code system other than LOINC
+can be forwarded to another FHIR terminology server, such as Snowstorm. A client like CARE then needs
+only this server's URL. The default is `LOINC_FHIR_UPSTREAM_URL` (or `--fhir-upstream`); a value saved
+on the setup screen or through this API overrides it and applies at once.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/fhir-upstream` | Active `url`, `enabled`, `source` (`saved`, `env` or `none`), `envUrl`, `editable`. |
+| PUT | `/api/v1/fhir-upstream` | `{"url": "..."}` saves (`""` turns forwarding off); `{"reset": true}` returns to the env value. Guarded by `LOINC_OFFICIAL_PASSPHRASE` when set. |
+| POST | `/api/v1/fhir-upstream/test` | `{"url": "..."}` (or `{}` for the active one): software, FHIR version, latency, and whether SNOMED CT answers. Same guard. |
 
 ### Agentic search
 
