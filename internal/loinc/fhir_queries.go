@@ -558,11 +558,20 @@ func (s *Store) LinguisticVariantLanguages(ctx context.Context) ([]Language, err
 // (§11; item 7 of the FHIR terminology review). Table names come only from RawTable resolution
 // (never user input), same as ensureRawIndex's own contract.
 func (s *Store) buildLinguisticVariantUnionOnce(ctx context.Context) (linguisticVariantUnionQuery, error) {
-	var buildErr error
-	s.linguisticVariantUnionOnce.Do(func() {
-		s.linguisticVariantUnion, buildErr = s.buildLinguisticVariantUnion(ctx)
-	})
-	return s.linguisticVariantUnion, buildErr
+	// Only a successful build is kept: a transient error (SQLITE_BUSY while the background variant
+	// index build and a request race to create the same raw index) is retried on the next call
+	// instead of leaving the store without translations until restart.
+	s.linguisticVariantUnionMu.Lock()
+	defer s.linguisticVariantUnionMu.Unlock()
+	if s.linguisticVariantUnionDone {
+		return s.linguisticVariantUnion, nil
+	}
+	union, err := s.buildLinguisticVariantUnion(ctx)
+	if err != nil {
+		return linguisticVariantUnionQuery{}, err
+	}
+	s.linguisticVariantUnion, s.linguisticVariantUnionDone = union, true
+	return union, nil
 }
 
 func (s *Store) buildLinguisticVariantUnion(ctx context.Context) (linguisticVariantUnionQuery, error) {

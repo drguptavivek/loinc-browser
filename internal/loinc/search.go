@@ -45,7 +45,8 @@ type Store struct {
 	// linguisticVariantUnion caches the built-once UNION ALL query (and its resolved language
 	// order) that FHIRLinguisticVariants runs instead of one query per language table.
 	linguisticVariantUnion     linguisticVariantUnionQuery
-	linguisticVariantUnionOnce sync.Once
+	linguisticVariantUnionMu   sync.Mutex
+	linguisticVariantUnionDone bool
 
 	// variantFTS gates loinc_variant_fts's background build (see localized_search.go); lang word
 	// search falls back to English-only matching until it is ready.
@@ -102,11 +103,16 @@ func OpenStore(dbPath string, options StoreOptions) (*Store, error) {
 // sqliteDSN builds the modernc.org/sqlite DSN for dbPath, adding the `mode=ro` URI query param
 // when readOnly (plan §2 Mode A: a second process reading a WAL-mode database a running server
 // already has open).
+//
+// busy_timeout goes in the DSN, not only in configureRuntimePragmas: database/sql opens more
+// connections on demand, and a pragma run through db.Exec reaches just one of them. Without it the
+// other connections fail at once with SQLITE_BUSY while the background index build writes.
 func sqliteDSN(dbPath string, readOnly bool) string {
+	const busy = "_pragma=busy_timeout(5000)"
 	if !readOnly {
-		return dbPath
+		return "file:" + dbPath + "?" + busy
 	}
-	return "file:" + dbPath + "?mode=ro"
+	return "file:" + dbPath + "?mode=ro&" + busy
 }
 
 func configureRuntimePragmas(db *sql.DB, readOnly bool) error {
