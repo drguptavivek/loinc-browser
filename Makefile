@@ -53,7 +53,7 @@ dev:
 	$(MAKE) -j2 dev-api dev-web
 
 dev-api:
-	DB=$(DEFAULT_DB) ADDR=$(ADDR) ./scripts/dev-api.sh
+	ADDR=$(ADDR) ./scripts/dev-api.sh
 
 dev-web:
 	LOINC_API_TARGET=http://localhost$(ADDR) npm --prefix web run dev -- --host 0.0.0.0 --port $(DEV_WEB_PORT)

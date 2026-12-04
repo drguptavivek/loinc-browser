@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DB="${DB:-./data/loinc.sqlite}"
 ADDR="${ADDR:-:9005}"
 POLL_INTERVAL="${POLL_INTERVAL:-1}"
 
@@ -25,8 +24,8 @@ signature() {
 
 start_server() {
   cleanup
-  echo "Starting Go API on ${ADDR} with DB=${DB}"
-  go run ./cmd/loinc-browser serve --db "${DB}" --addr "${ADDR}" &
+  echo "Starting Go API on ${ADDR} with the default database"
+  go run ./cmd/loinc-browser serve --addr "${ADDR}" &
   pid="$!"
 }
 
