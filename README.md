@@ -168,6 +168,11 @@ The same executable exposes JSON endpoints for scripts and other apps. The `/api
 ```bash
 curl 'http://localhost:9005/api/version'
 curl 'http://localhost:9005/api/v1/terms/search?q=glucose&usageType=observation&rankMode=observation&sort=relevance'
+curl 'http://localhost:9005/api/v1/terms/search?q=cholestrol'                 # typo: correctedQuery=cholesterol
+curl 'http://localhost:9005/api/v1/terms/search?q=lipid&panels=only'           # panels only (panels=exclude: single items)
+curl 'http://localhost:9005/api/v1/terms/search?classType=lab&clci=true'       # common-codes list only
+curl -X POST 'http://localhost:9005/api/v1/terms/match' -H 'content-type: application/json' \
+  -d '{"names":["S. Creatinine","HbA1c"]}'                                    # batch name matching
 curl 'http://localhost:9005/api/v1/terms/top?rankMode=observation&limit=10'
 curl 'http://localhost:9005/api/v1/terms/14749-6'
 curl 'http://localhost:9005/api/v1/terms/14749-6/relationships'
@@ -178,9 +183,12 @@ curl -X POST 'http://localhost:9005/api/v1/official/search' \
   -H 'content-type: application/json' \
   -d '{"scope":"loincs","query":"Component:glucose","rows":10,"username":"LOINC_USERNAME","password":"LOINC_PASSWORD"}'
 curl -F 'releaseZip=@./Loinc_2.82.zip' 'http://localhost:9005/api/import/upload'
+curl 'http://localhost:9005/api/v1/fhir-upstream'                              # SNOMED CT / UCUM upstream status
 ```
 
-Swagger UI is served at `http://localhost:9005/api/docs`. The underlying OpenAPI 3.1 spec is served at `http://localhost:9005/openapi.json`. See `docs/API.md` for the structured v1 API guide.
+Swagger UI is served at `http://localhost:9005/api/docs`. The underlying OpenAPI 3.1 spec is served at `http://localhost:9005/openapi.json`. See [`docs/API.md`](docs/API.md) for the full API guide: every `/api/v1` route, search parameters and response fields, Ask AI, the FHIR upstream, and the older `/api/*` routes the UI uses.
+
+Design notes: [`docs/TYPESENSE_ASSESSMENT.md`](docs/TYPESENSE_ASSESSMENT.md) explains why search stays on SQLite (Typesense was trialled and not adopted).
 
 ## Official LOINC Search API
 

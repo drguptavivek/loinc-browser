@@ -36,6 +36,19 @@ Primary documentation endpoints:
 
 Operational endpoints outside `/api/v1`, such as `/api/import/upload`, may remain for local release loading and development. New API clients should use `/api/v1` for LOINC search, relationships, hierarchy browsing, and form-builder workflows.
 
+Older routes the browser UI still uses (no HATEOAS links except where noted; prefer the `/api/v1` equivalent):
+
+| Route | Returns | Prefer |
+| --- | --- | --- |
+| `GET /api/health` | `{"ok": true}` | `/api/v1/health` |
+| `GET /api/terms/{loincNum}` | Term detail, as `/api/v1/terms/{loincNum}` | `/api/v1/terms/{loincNum}` |
+| `GET /api/terms/{loincNum}/relationships` | `outgoingMapTo`, `incomingMapTo`, `sharedConcepts` | `/api/v1/terms/{loincNum}/relationships` |
+| `GET /api/facets` | Whole-release value counts for `classes`, `statuses`, `systems`, `timeAspects`, `scales`, `methods`, `properties`, `orderObs` (top 500 per field, all statuses, cached). Not filtered by a query. | — |
+| `GET /api/hierarchy?parentNodeId=&q=` | One level of the LOINC hierarchy tree (`results`, `_links`) | `/api/v1/hierarchy/roots`, `/api/v1/hierarchy/nodes/{nodeId}` |
+| `GET /api/accessories?kind=&q=` | Paged parts, answer lists, groups and other accessory rows | the `/api/v1` accessory routes |
+| `GET /api/source-organizations` | Every source organization (array) | `/api/v1/source-organizations` |
+| `GET /api/cache` | Cache hit, miss and entry counts, for diagnostics | — |
+
 ## Design principles
 
 - Search and list routes return small paginated summaries.
@@ -110,6 +123,7 @@ All shared term-list routes use the same defaults unless a route says otherwise:
 | `status` | not `DEPRECATED` | Repeatable status filter. Use `status=DEPRECATED` to browse deprecated terms, or `status=*` to include all statuses. An exact LOINC number in `q` finds that term whatever its status. |
 | `usageType` | `any` | `any`, `observation`, or `order`. |
 | `rankMode` | `observation` | Which rank field drives usage sorting and `rankedOnly`. |
+| `panels` | both | `only` keeps panels (terms with panel members); `exclude` keeps single items. |
 | `sort` | `relevance` when `q` is present, otherwise `usage` | `relevance`, `usage`, or `alpha`. |
 | `rankedOnly` | `false` | When true, require a positive rank in the selected `rankMode`. |
 | `limit` | `25` | Maximum rows to return. Term-list maximum is `100`. |
@@ -135,6 +149,14 @@ How `q` matches:
   `"relaxed": true`, `"droppedWords": [...]`, and a `notice`. If only generic words would remain
   (more than 1,000 matches), it returns no results with a `notice` instead. Queries of more than
   six words are not relaxed.
+- Spelling fallback: when nothing matches, or words had to be dropped, misspelt words of 5 or more
+  letters are corrected against the Bleve index (`LOINC_SEARCH_INDEX_PATH`; off without it) and the
+  search is retried. A better result is returned with `correctedQuery` and a `notice` ("Showing
+  results for cholesterol"); `q=cholestrol` finds 2093-3.
+- Other response fields: `ignoredWords` lists stop and generic words skipped ("for", "test",
+  "routine"); `synonyms` lists request shorthands rewritten before searching (`usg` → US, `esr` →
+  Sed Rat, `egfr` → glomerular filtration rate, `spo2` → oxygen saturation); `clciMatches` lists the
+  common-codes list's codes for a matching name (see `clci` below).
 
 Meaning-based search (`mode=semantic` or `mode=hybrid`):
 
