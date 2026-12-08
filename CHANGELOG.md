@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.93-rc7 - 2026-12-08
 
 - Fixed translations sometimes missing until restart (seen as a flaky CI test, `TestLookupTerm`). `busy_timeout` reached only one pooled SQLite connection, so the others failed at once with `SQLITE_BUSY` while the startup index build wrote. The translation table list also remembered such a failure for good. Now every connection waits up to 5 s, and a failed build is retried.
 - **Find filters on three axes**, kept in the URL (`obs=`, `lab=`, `specialty=`, `panels=`): the kind of observation (History, Examination, Radiology & imaging, Physiological, Investigations, Lab tests, Assessments & scores, Documents, Everything), with a lab-section dropdown (biochemistry, haematology & blood bank, microbiology, serology & immunology, molecular & genetics, pathology & cytology, other lab); a Specialty dropdown (23 groups, including Ophthalmology / Eye); and items vs panels. Visual acuity is under Examination. The class lists are generated from the release by `scripts/gen-find-filters.py` (`web/src/lib/obstypes.ts`, `web/src/lib/specialties.ts`). A type and a specialty with no class in common return nothing rather than ignoring one. This replaces the domain chips; old `domain=` links still open, and Map a list's Domain picker offers the same types.

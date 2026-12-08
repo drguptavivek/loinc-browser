@@ -3,7 +3,7 @@ package version
 import "runtime"
 
 var (
-	Version = "0.93-rc6"
+	Version = "0.93-rc7"
 	Commit  = "dev"
 	Date    = ""
 )
